@@ -1,0 +1,220 @@
+SELECT 
+  action_name,
+  COUNT(*) AS total_interactions,
+  COUNT(DISTINCT user_identity.email) AS unique_users,
+  COUNT(DISTINCT DATE(event_time)) AS days_active
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+GROUP BY action_name
+ORDER BY total_interactions DESC;
+
+------------
+
+SELECT 
+  user_identity.email AS user_email,
+  COUNT(*) AS total_interactions,
+  COUNT(DISTINCT session_id) AS unique_sessions,
+  MIN(event_time) AS first_interaction,
+  MAX(event_time) AS last_interaction
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+GROUP BY user_identity.email
+ORDER BY total_interactions DESC;
+
+------------
+
+Rastreando Chamadas de Skills
+Ações Relacionadas a Skills
+Três ações principais indicam quando o Genie One interagiu com skills:
+getGenieChatUserSkillInfo — Busca metadados da skill
+readGenieChatUserSkillFile — Lê conteúdo de arquivos da skill
+listGenieChatUserSkills — Lista skills disponíveis
+Campos Importantes
+request_params['skill_id'] — Identificador único da skill
+request_params['path'] — Arquivo específico acessado (ex: SKILL.md)
+session_id — Agrupa chamadas da mesma conversa
+Query: Rastrear todas as chamadas de skills
+
+-----------
+
+SELECT 
+  event_time,
+  action_name,
+  user_identity.email AS user_email,
+  request_params['skill_id'] AS skill_id,
+  request_params['path'] AS file_path,
+  session_id,
+  request_id
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND action_name IN (
+    'getGenieChatUserSkillInfo',
+    'readGenieChatUserSkillFile',
+    'listGenieChatUserSkills'
+  )
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+ORDER BY event_time DESC;
+
+
+-----------
+
+SELECT 
+  request_params['skill_id'] AS skill_id,
+  action_name,
+  COUNT(*) AS total_calls,
+  COUNT(DISTINCT DATE(event_time)) AS days_used,
+  COUNT(DISTINCT user_identity.email) AS unique_users,
+  MIN(event_time) AS first_use,
+  MAX(event_time) AS last_use
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND action_name IN (
+    'getGenieChatUserSkillInfo',
+    'readGenieChatUserSkillFile',
+    'listGenieChatUserSkills'
+  )
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+  AND request_params['skill_id'] IS NOT NULL
+GROUP BY request_params['skill_id'], action_name
+ORDER BY total_calls DESC;
+
+-----------
+
+SELECT 
+  event_time,
+  action_name,
+  user_identity.email AS user_email,
+  session_id,
+  request_params['path'] AS file_accessed
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND request_params['skill_id'] LIKE '%nome_da_skill%'
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+ORDER BY event_time DESC;
+
+---------
+
+SELECT 
+  session_id,
+  MIN(event_time) AS session_start,
+  MAX(event_time) AS session_end,
+  COUNT(*) AS total_skill_calls,
+  COLLECT_SET(request_params['skill_id']) AS skills_used
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND action_name IN (
+    'getGenieChatUserSkillInfo',
+    'readGenieChatUserSkillFile'
+  )
+  AND event_date >= CURRENT_DATE() - INTERVAL 7 DAYS
+  AND session_id IS NOT NULL
+GROUP BY session_id
+ORDER BY session_start DESC;
+
+-----------
+
+Métricas de AI Gateway
+Query: Uso de tokens por endpoint
+SELECT 
+  endpoint_name,
+  service_name,
+  COUNT(*) AS total_requests,
+  SUM(input_tokens) AS total_input_tokens,
+  SUM(output_tokens) AS total_output_tokens,
+  SUM(total_tokens) AS total_tokens,
+  AVG(latency_ms) AS avg_latency_ms,
+  AVG(input_tokens) AS avg_input_tokens,
+  AVG(output_tokens) AS avg_output_tokens
+FROM system.ai_gateway.usage
+WHERE event_time >= CURRENT_DATE() - INTERVAL 7 DAYS
+GROUP BY endpoint_name, service_name
+ORDER BY total_tokens DESC;
+-------------------
+Query: Filtrar apenas requisições do Genie
+SELECT 
+  event_time,
+  endpoint_name,
+  service_name,
+  input_tokens,
+  output_tokens,
+  total_tokens,
+  latency_ms,
+  requester
+FROM system.ai_gateway.usage
+WHERE session_metadata.coding_agent = 'Genie'
+  AND event_time >= CURRENT_DATE() - INTERVAL 7 DAYS
+ORDER BY event_time DESC;
+--------------------
+Query: Análise de performance por usuário
+SELECT 
+  requester,
+  COUNT(*) AS total_requests,
+  SUM(total_tokens) AS total_tokens_used,
+  AVG(latency_ms) AS avg_latency_ms,
+  MAX(latency_ms) AS max_latency_ms,
+  MIN(event_time) AS first_request,
+  MAX(event_time) AS last_request
+FROM system.ai_gateway.usage
+WHERE session_metadata.coding_agent = 'Genie'
+  AND event_time >= CURRENT_DATE() - INTERVAL 30 DAYS
+GROUP BY requester
+ORDER BY total_tokens_used DESC;
+Queries Úteis
+Query: Timeline de uma sessão específica
+SELECT 
+  event_time,
+  action_name,
+  request_params,
+  response.status_code
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND session_id = 'seu-session-id-aqui'
+ORDER BY event_time ASC;
+Query: Identificar erros e falhas
+SELECT 
+  event_time,
+  action_name,
+  user_identity.email AS user_email,
+  response.status_code,
+  response.error_message,
+  request_id
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND response.status_code >= 400
+  AND event_date >= CURRENT_DATE() - INTERVAL 7 DAYS
+ORDER BY event_time DESC;
+------------------
+Query: Análise de uso diário
+SELECT 
+  DATE(event_time) AS date,
+  COUNT(*) AS total_interactions,
+  COUNT(DISTINCT user_identity.email) AS unique_users,
+  COUNT(DISTINCT session_id) AS unique_sessions
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+GROUP BY DATE(event_time)
+ORDER BY date DESC;
+-------------------
+Query: Top skills mais utilizadas
+SELECT 
+  REGEXP_EXTRACT(request_params['skill_id'], '[^/]+$', 0) AS skill_name,
+  COUNT(*) AS total_uses,
+  COUNT(DISTINCT user_identity.email) AS unique_users,
+  MIN(event_time) AS first_used,
+  MAX(event_time) AS last_used
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND action_name = 'readGenieChatUserSkillFile'
+  AND event_date >= CURRENT_DATE() - INTERVAL 30 DAYS
+GROUP BY REGEXP_EXTRACT(request_params['skill_id'], '[^/]+$', 0)
+ORDER BY total_uses DESC;
+------------------------
+Notas Importantes
+Particionamento: A tabela system.access.audit é particionada por event_date. Sempre inclua esse filtro para melhor performance.
+Retenção de Dados: Verifique a política de retenção de dados do seu workspace para saber por quanto tempo os logs ficam disponíveis.
+Permissões: Acesso às tabelas de sistema requer permissões adequadas no workspace.
+Session ID: Use session_id para rastrear todas as ações relacionadas a uma única conversa/interação.
+Request ID: Use request_id para rastrear uma requisição específica através de múltiplos serviços.
