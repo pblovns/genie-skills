@@ -1,0 +1,102 @@
+# Guia de Monitoramento de Interações no Databricks Genie One
+
+Este guia documenta como rastrear e analisar interações com o Databricks Genie One (anteriormente conhecido como Genie Chat) usando as tabelas de sistema do Databricks.
+
+## Índice
+
+- [Visão Geral](#visão-geral)
+- [Tabelas de Sistema](#tabelas-de-sistema)
+- [Rastreando Interações Gerais](#rastreando-interações-gerais)
+- [Rastreando Chamadas de Skills](#rastreando-chamadas-de-skills)
+- [Métricas de AI Gateway](#métricas-de-ai-gateway)
+- [Queries Úteis](#queries-úteis)
+
+---
+
+## Visão Geral
+
+O Databricks fornece tabelas de sistema que registram todas as interações com o Genie One, incluindo:
+- Conversas e mensagens
+- Execução de queries
+- Chamadas de skills personalizadas
+- Uso de tokens e latência de modelos AI
+
+---
+
+## Tabelas de Sistema
+
+### 1. `system.access.audit`
+
+Tabela principal para auditoria detalhada de todas as ações no workspace.
+
+**Campos principais:**
+- `service_name`: Nome do serviço (`genieChat` para Genie One, `aibiGenie` para Genie Spaces)
+- `action_name`: Tipo de ação executada
+- `event_time`: Timestamp da interação
+- `event_date`: Data do evento (útil para particionamento)
+- `user_identity.email`: Email do usuário
+- `request_id`: ID único da requisição
+- `session_id`: ID da sessão (agrupa ações relacionadas)
+- `request_params`: Parâmetros da requisição (MAP)
+- `response.status_code`: Código HTTP da resposta
+- `response.result`: Resultado da resposta
+
+### 2. `system.ai_gateway.usage`
+
+Tabela para métricas de uso de AI Gateway e consumo de tokens.
+
+**Campos principais:**
+- `event_time`: Timestamp da requisição
+- `endpoint_name`: Nome do endpoint AI Gateway
+- `service_type`: Tipo de serviço (`MCP_SERVICE`, `MODEL_SERVICE`)
+- `service_name`: Nome completo do serviço
+- `session_metadata`: Metadados da sessão (inclui `coding_agent: 'Genie'`)
+- `input_tokens`: Tokens de entrada
+- `output_tokens`: Tokens de saída
+- `total_tokens`: Total de tokens
+- `latency_ms`: Latência em milissegundos
+- `requester`: Email do usuário
+
+---
+
+## Rastreando Interações Gerais
+
+### Ações Disponíveis no Genie One
+
+O serviço `genieChat` possui mais de 40 ações diferentes, incluindo:
+
+**Conversas:**
+- `createGenieChatResponse` — Criação de respostas
+- `getGenieChatConversation` — Recuperação de conversas
+- `getGenieChatConversationItems` — Itens da conversa
+- `listGenieChatConversations` — Listagem de conversas
+
+**Queries:**
+- `getGenieChatConversationQueryResult` — Resultados de queries
+- `getGenieChatConversationTurnQueryResult` — Resultados por turno
+
+**Skills:**
+- `getGenieChatUserSkillInfo` — Informações de skills
+- `readGenieChatUserSkillFile` — Leitura de arquivos de skills
+- `listGenieChatUserSkills` — Listagem de skills
+
+**Outros:**
+- `generateGenieChatStarterQuestions` — Geração de perguntas iniciais
+- `mcpToolInvocation` — Invocação de ferramentas MCP
+- `listGenieChatUserConnections` — Conexões do usuário
+
+### Query: Listar todas as interações recentes
+
+```sql
+SELECT 
+  event_time,
+  action_name,
+  user_identity.email AS user_email,
+  request_id,
+  session_id,
+  response.status_code AS status_code
+FROM system.access.audit
+WHERE service_name = 'genieChat'
+  AND event_date >= CURRENT_DATE() - INTERVAL 7 DAYS
+ORDER BY event_time DESC
+LIMIT 100;
